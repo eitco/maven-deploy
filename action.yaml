@@ -22,10 +22,27 @@ inputs:
   deploy-password:
     description: 'password to authenticate at the artifact repository'
     required: true
+  deploy:
+    description: "'true' deploys the artifacts, 'false' only installs them. Empty deploys, except for builds triggered by dependabot[bot], which only installs because it has no access to secrets"
+    default: ''
 runs:
   using: "composite"
   steps:
     - uses: actions/checkout@v7
+    - name: decide between deploy and install
+      id: mode
+      shell: bash
+      env:
+        DEPLOY: ${{ inputs.deploy }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        case "$DEPLOY" in
+          true) mode=deploy ;;
+          false) mode=install ;;
+          '') if [[ "$ACTOR" == 'dependabot[bot]' ]]; then mode=install; else mode=deploy; fi ;;
+          *) echo "::error::input 'deploy' must be 'true', 'false' or empty, got '$DEPLOY'"; exit 1 ;;
+        esac
+        echo "mode=$mode" >> "$GITHUB_OUTPUT"
     - name: set up jdk
       uses: actions/setup-java@v6
       with:
@@ -37,7 +54,7 @@ runs:
         server-username-env-var: SERVER_USER
         server-password-env-var: SERVER_PASSWORD
     - name: execute maven deploy
-      if: ${{ github.actor != 'dependabot[bot]' }}
+      if: ${{ steps.mode.outputs.mode == 'deploy' }}
       shell: bash
       run: export GPG_TTY=$(tty) && mvn --batch-mode deploy -e
       env:
@@ -46,6 +63,6 @@ runs:
         SERVER_USER: ${{ inputs.deploy-user }}
         SERVER_PASSWORD: ${{ inputs.deploy-password }}
     - name: execute maven install
-      if: ${{ github.actor == 'dependabot[bot]' }}
+      if: ${{ steps.mode.outputs.mode == 'install' }}
       shell: bash
       run: mvn --batch-mode install -e
