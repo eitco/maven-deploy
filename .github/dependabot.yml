@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # keeps the actions used by action.yaml and by the workflows up to date
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

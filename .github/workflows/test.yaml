@@ -1,0 +1,102 @@
+name: test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request: { }
+  workflow_dispatch: { }
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    name: action (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: defaults
+            expect-major: '21'
+            expect-vendor: 'Adoptium|Temurin'
+          - name: custom-jdk
+            java-version: '17'
+            java-distribution: zulu
+            expect-major: '17'
+            expect-vendor: 'Azul'
+          - name: install-only
+            expect-major: '21'
+            expect-vendor: 'Adoptium|Temurin'
+    env:
+      # unique per run, attempt and matrix entry, so a restored ~/.m2 can never fake an install
+      VERSION: ci.${{ github.run_id }}.${{ github.run_attempt }}.${{ matrix.name }}
+      # the action checks the repository out again (wiping the workspace) and has no working-directory input
+      MAVEN_ARGS: -f test/sample-project/pom.xml -Drevision=ci.${{ github.run_id }}.${{ github.run_attempt }}.${{ matrix.name }}
+      GPG_UID: maven-deploy-ci@example.invalid
+      GROUP_PATH: de/eitco/test
+      ARTIFACT: maven-deploy-fixture
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # skipped for install-only, whose inputs stay empty like the secrets of a dependabot run
+      - id: credentials
+        if: matrix.name != 'install-only'
+        shell: bash
+        run: bash test/generate-credentials.sh
+
+      - name: action (defaults)
+        if: matrix.name == 'defaults'
+        uses: ./
+        with:
+          gpg-private-key: ${{ steps.credentials.outputs.private-key }}
+          gpg-key-name: ${{ steps.credentials.outputs.uid }}
+          gpg-passphrase: ${{ steps.credentials.outputs.passphrase }}
+          deploy-user: ${{ steps.credentials.outputs.deploy-user }}
+          deploy-password: ${{ steps.credentials.outputs.deploy-password }}
+
+      - name: action (custom-jdk)
+        if: matrix.name == 'custom-jdk'
+        uses: ./
+        with:
+          java-version: ${{ matrix.java-version }}
+          java-distribution: ${{ matrix.java-distribution }}
+          deploy: 'true'
+          gpg-private-key: ${{ steps.credentials.outputs.private-key }}
+          gpg-key-name: ${{ steps.credentials.outputs.uid }}
+          gpg-passphrase: ${{ steps.credentials.outputs.passphrase }}
+          deploy-user: ${{ steps.credentials.outputs.deploy-user }}
+          deploy-password: ${{ steps.credentials.outputs.deploy-password }}
+
+      - name: action (install-only)
+        if: matrix.name == 'install-only'
+        uses: ./
+        with:
+          deploy: 'false'
+          gpg-private-key: ''
+          gpg-key-name: ''
+          gpg-passphrase: ''
+          deploy-user: ''
+          deploy-password: ''
+
+      - name: verify
+        shell: bash
+        env:
+          EXPECT_DEPLOY: ${{ matrix.name == 'custom-jdk' || (matrix.name == 'defaults' && github.actor != 'dependabot[bot]') }}
+          EXPECT_MAJOR: ${{ matrix.expect-major }}
+          EXPECT_VENDOR: ${{ matrix.expect-vendor }}
+          FPR: ${{ steps.credentials.outputs.fingerprint }}
+          PUBLIC_KEY: ${{ steps.credentials.outputs.public-key }}
+          DEPLOY_USER: ${{ steps.credentials.outputs.deploy-user }}
+          DEPLOY_PASSWORD: ${{ steps.credentials.outputs.deploy-password }}
+        run: bash test/verify.sh
+
+      - name: diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          cat "$HOME/.m2/settings.xml" || true
+          find test/sample-project/target/deploy-repo -type f 2>/dev/null || true
