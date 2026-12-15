@@ -33,8 +33,9 @@ runs:
         distribution: ${{ inputs.java-distribution }}
         cache: maven
         gpg-private-key: ${{ inputs.gpg-private-key }}
-        server-username: SERVER_USER
-        server-password: SERVER_PASSWORD
+        gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
+        server-username-env-var: SERVER_USER
+        server-password-env-var: SERVER_PASSWORD
     - name: execute maven deploy
       if: ${{ github.actor != 'dependabot[bot]' }}
       shell: bash
