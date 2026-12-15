@@ -11,8 +11,8 @@ that:
 2. sets up a jdk and maven
     * using the [default setup-java action](https://github.com/actions/setup-java) 
 3. executes maven
-   1. if the user is dependabot `mvn install` will be called
-   2. otherwise `mvn deploy` will be called
+   1. `mvn deploy` if the `deploy` parameter is `true`, or is empty and the build was not triggered by dependabot
+   2. otherwise `mvn install`
 
 The action can be customized using the following parameters:
 
@@ -40,3 +40,11 @@ The user to authenticate at the artifact repository. Consider using a github sec
 
 ## deploy-password
 The password to authenticate at the artifact repository. Make sure to use a github secret here.
+
+## deploy
+Whether the artifacts are deployed (`true`) or only installed into the local repository (`false`). If empty, they are deployed, except for builds triggered by dependabot, which only install them because dependabot has no access to secrets. Any other value fails the action.
+
+default: **empty** (deploy, or install for dependabot)
+
+## Testing
+The action is tested by its own workflow, `.github/workflows/test.yaml`. It runs the action against the sample project in `test/sample-project` with a throw-away gpg key, and checks the jdk, the installed and deployed artifacts, the signatures and the credentials maven received. The test needs no secrets, so it also runs for pull requests from forks and for dependabot.
